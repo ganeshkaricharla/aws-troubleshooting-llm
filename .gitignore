@@ -1,0 +1,10 @@
+.ipynb_checkpoints/
+__pycache__/
+.DS_Store
+raw_pdfs/
+raw_txt/
+artifacts/
+cpt_model/
+cpt_runs/
+qlora_adapter_B/
+qlora_runs/

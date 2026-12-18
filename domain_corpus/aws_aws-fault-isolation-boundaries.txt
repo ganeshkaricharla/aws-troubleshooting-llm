@@ -1,0 +1,702 @@
+Copyright © 2026 Amazon Web Services, Inc. and/or its affiliates. All rights reserved.
+AWS Fault Isolation Boundaries: AWS Whitepaper
+Copyright © 2026 Amazon Web Services, Inc. and/or its affiliates. All rights reserved.
+Amazon's trademarks and trade dress may not be used in connection with any product or service that is not Amazon's, in any manner that is likely to cause confusion among customers, or in any manner that disparages or discredits Amazon. All other trademarks not owned by Amazon are the property of their respective owners, who may or may not be affiliated with, connected to, or sponsored by Amazon.
+Table of Contents iii iv
+Publication date: October 29, 2026 (Document revisions)
+Abstract
+Amazon Web Services (AWS) provides multiple isolation boundaries including Availability Zones
+(AZ), AWS Regions, control planes, and data planes. This paper explains how AWS uses these boundaries to create zonal, Regional, and global services. It also provides prescriptive guidance for managing AWS service dependencies to improve application resilience.
+Introduction
+AWS designs and operates its global infrastructure and cloud services using multiple fault isolation boundaries that contain the scope of impact when failures occur. Because these boundaries give you a predictable scope of impact, you can use them to achieve consistent, bounded recovery times during service disruptions. This paper explains the fault isolation boundaries AWS provides, how our services are built using them, and how to design your applications to depend on AWS services reliably while avoiding single points of failure.
+By the end of this paper, you’ll understand:
+• How AWS infrastructure boundaries (Availability Zones, AWS Regions, and partitions) limit the scope of impact when failures occur
+• The difference between control planes and data planes, and why it matters for resilience
+• How to design statically stable applications that recover predictably, without depending on control planes during recovery
+• Best practices for using zonal, Regional, and global AWS services
+With this foundation, you can make informed, intentional choices about your AWS dependencies and design applications that recover predictably.
+Abstract
+AWS infrastructure
+This section presents a summary of the AWS global infrastructure and the fault isolation boundaries it provides. It also covers the concept of control planes and data planes, which are critical distinctions in how AWS designs its services. This information provides the baseline to understand how fault isolation boundaries and a service’s control plane and data plane apply to the AWS service types we discuss in the next section.
+Topics
+• Availability Zones
+• Regions
+• AWS Local Zones
+• AWS Wavelength Zones
+• AWS Outposts
+• Points of presence
+• Partitions
+Availability Zones
+AWS operates over 100 Availability Zones within multiple AWS Regions worldwide (current numbers can be found at AWS Global Infrastructure). An Availability Zone is one or more discrete data centers with independent and redundant power infrastructure, networking, and connectivity in an AWS Region. Availability Zones in a Region are meaningfully distant from each other, up to 60 miles (about 100 km) to prevent correlated failures, but close enough to use synchronous replication with single-digit millisecond latency. They’re designed to avoid simultaneous impact from shared fate scenarios such as utility power, water disruption, fiber isolation, earthquakes, fires, tornadoes, or floods. Common points of failure, like generators and cooling equipment, aren’t shared across Availability Zones and are designed to be supplied by different power substations.
+When AWS deploys updates to its services, deployments to Availability Zones in the same Region are separated in time to prevent correlated failure.
+Availability Zones in a Region are interconnected with high-bandwidth, low-latency networking, over fully redundant, dedicated metro fiber. Each Availability Zone in a Region connects to the internet through two transit centers where AWS peers with multiple tier-1 internet providers (for more information, see Overview of Amazon Web Services).
+Availability Zones
+These features provide strong isolation of Availability Zones from each other, which we refer to as Availability Zone Independence (AZI). The logical construct of Availability Zones and their connectivity to the internet is depicted in the following figure.
+Availability Zones consist of one or more physical data centers that are redundantly connected to each other and the internet
+Availability Zones give you the ability to operate production applications that are more highly available, fault tolerant, and scalable than would be possible from a single data center. When your application uses multiple Availability Zones, it’s better isolated and protected from issues that impact a single Availability Zone’s physical infrastructure. This helps you build services that are redundant across Availability Zones and, if architected correctly, remain operational even if one
+Availability Zone experiences failures.
+Regions
+AWS also has the concept of Regions, which are geographical locations around the world where we cluster data centers. Each Region is composed of multiple independent and physically separate
+Availability Zones. Public AWS Regions are built with at least three Availability Zones. AWS Region physical infrastructure and software services are isolated and independent from other Regions with a few exceptions noted later in this document. This separation between Regions limits service failures, when they occur, to a single Region. Other Regions’ normal operations are unaffected in this case. The resources and data that you create in one Region don’t exist in any other Region unless you explicitly use a replication or copy feature offered by an AWS service or replicate the resource yourself. AWS Regions are interconnected through the AWS Global Network, which provides private connectivity through over 9 million kilometers of terrestrial and subsea fiberoptic cabling. This provides resilient, high-bandwidth, low-latency connectivity to customers and applications globally. The following figure shows AWS Regions around the world.
+Regions
+AWS Regions around the world
+AWS Local Zones
+AWS Local Zones are a type of infrastructure deployment that places compute, storage, database, and other select AWS services close to large population and industry centers. You can use AWS services, like compute and storage services, in the Local Zone to run low-latency applications at the edge or simplify hybrid cloud migrations. Local Zones have local internet ingress and egress to reduce latency but are also connected to their parent Region through the redundant and highbandwidth Amazon private network, giving applications running in AWS Local Zones fast, secure, and seamless access to the full range of services.
+AWS Wavelength Zones
+AWS Wavelength enables developers to build applications that require edge computing infrastructure to deliver low latency to mobile devices and end users or increase the resilience of their existing edge applications. Wavelength deploys standard AWS compute and storage services to the edge of communications service providers’ (CSP) networks. You can extend a virtual private cloud (VPC) to one or more Wavelength Zones. You can then use AWS resources such as Amazon
+Elastic Compute Cloud (Amazon EC2) instances to run the applications that require low latency or
+AWS Local Zones edge resilience within the Wavelength Zone, while seamlessly communicating back to your existing
+AWS services deployed in the parent AWS Region.
+AWS Outposts
+AWS Outposts is a family of fully managed solutions delivering AWS infrastructure and services to virtually any on-premises or edge location for a truly consistent hybrid experience. You can use
+Outposts solutions to extend and run AWS services on-premises, and are available in a variety of form factors, from 1U and 2U Outposts servers to 42U Outposts racks, and multiple rack deployments.
+With AWS Outposts, you can run select AWS services locally and connect to a broad range of services available in the parent AWS Region. AWS Outposts are fully managed and configurable compute and storage racks built with AWS-designed hardware that allow you to run compute and storage on-premises, while seamlessly connecting to the broad array of AWS services in the cloud.
+Points of presence
+In addition to the AWS Regions and Availability Zones, AWS also operates a globally distributed point of presence (PoP) network. These PoPs host Amazon CloudFront, a content delivery network
+(CDN); Amazon Route 53, a public DNS resolution service; and AWS Global Accelerator, an edge networking optimization service. The global edge network currently consists of over 700 PoPs and
+13 Regional Edge Caches (REC) in over 100 cities across 50 countries (current status can be found at Amazon CloudFront Key Features). In addition to CloudFront PoPs, there are over 900 embedded
+PoPs across over 300 cities in North America, Europe, and Asia. The following figure shows the global distribution of the Amazon CloudFront edge network.
+AWS Outposts
+The Amazon CloudFront global edge network
+Each PoP is isolated from the others, which means a failure affecting a single PoP or metropolitan area doesn’t impact the rest of the global network. The AWS network peers with thousands of Tier
+1, 2, and 3 telecom carriers globally, is well connected with all major access networks for optimal performance, and has hundreds of terabits of deployed capacity. Edge locations are seamlessly connected to AWS Regions through the fully redundant AWS network backbone. This backbone is composed of multiple 400 GbE parallel fibers across the globe and interfaces with tens of thousands of networks.
+Partitions
+AWS groups Regions into partitions. Every Region is in exactly one partition, and each partition has one or more Regions. Partitions have independent instances of AWS Identity and Access
+Management (IAM) and provide a hard boundary between Regions in different partitions. AWS commercial Regions are in the aws partition, Regions in China are in the aws-cn partition, AWS
+GovCloud (US) Regions are in the aws-us-gov partition, and the AWS European Sovereign Cloud is the aws-eusc partition. Some AWS services are designed to provide cross-Region functionality, such as Amazon Simple Storage Service (Amazon S3) Cross-Region Replication or AWS Transit
+Gateway Inter-Region peering. These types of capabilities are only supported between Regions in
+Partitions the same partition. You can’t use IAM credentials from one partition to interact with resources in a different partition.
+Partitions
+AWS service design for resilience
+This section describes two techniques we use when building AWS services to make them resilient to failure. They’re also patterns you can use in your own services.
+Topics
+• Control planes and data planes
+• Static stability
+Control planes and data planes
+AWS separates most services into control plane and data plane components. These terms originate from the world of networking, specifically routers. The router’s primary function is moving packets around based on rules; this is its data plane. Those rules are created and distributed from the router’s control plane.
+Control planes provide the administrative and configuration APIs used to create, read or describe, update, delete, and list (CRUDL) resources. For example, the following are all control plane actions:
+launching a new Amazon EC2 instance, creating an Amazon Simple Storage Service (Amazon S3) bucket, and describing an Amazon Simple Queue Service (Amazon SQS) queue.
+Control planes tend to be complex workflow orchestration systems that use nuanced business logic with multiple dependencies. For example, when you launch an Amazon EC2 instance, the control plane has to perform multiple tasks like finding a physical host with capacity, allocating the network interfaces, preparing an Amazon Elastic Block Store (Amazon EBS) volume, generating IAM credentials, adding the security group rules, distributing networking information to other physical hosts, and more. If any one of those steps fails, the overall Amazon EC2 instance provisioning fails.
+The data plane, on the other hand, is what provides the primary function of the service. For example, the following are all parts of the data plane for each of the services involved:
+• For Amazon EC2 – The running instance
+• For Amazon EBS – Reading and writing to a volume
+• For Amazon S3 – Getting and putting objects in a bucket
+• For Route 53 – Answering DNS queries
+Control planes and data planes
+Data planes are intentionally simpler than control planes, resulting in fewer dependencies, which makes them more reliable.
+These differences mean that broad failure events are statistically less likely to occur in the data plane than the control plane. It also means that a dependency on the data plane will likely have higher availability than a dependency on the control plane. While both the data plane and control plane contribute to the overall operation and success of the service, AWS considers them to be distinct components. This separation has performance, scalability, and availability benefits. You can use the Service Authorization Reference and the IsDataPlane property to identify each supported AWS service's data plane actions.
+Static stability
+Although the data plane is logically separate from the control plane, it still depends on information and instructions provided by the control plane. This makes the control plane a dependency of the data plane. However, AWS services are intentionally designed so that data planes minimize availability impacts when their dependencies are impaired. In distributed systems, this property is commonly described as graceful degradation: when a dependency fails, the system continues to operate in a predictable, though potentially degraded, mode. This provides stability: users can continue to use existing data plane functionality even if management or configuration operations are unavailable.
+A second, equally important attribute of this component separation is that recovery itself is static. The data plane doesn’t attempt to dynamically make changes in response to failure. By deliberately avoiding dynamic changes, data planes don’t take control plane operations as a dependency for recovery. This reduces the risk of failed or incomplete recovery when those systems are themselves impaired. Systems that are preconfigured to tolerate failures, rather than dynamically responding to them, are more reliable because their behavior doesn’t change during failures.
+The combination of continued operation without dependency on the control plane for configuration information or recovery procedures is what we call static stability. In AWS, designing data planes to be statically stable allows us to decouple their availability from dependencies, including the control plane, and enforce strong fault isolation between them. This principle prioritizes predictable, reliable functionality to produce stable operations during failure. There are several architectural strategies we use to build statically stable data planes; the following patterns illustrate the most common approaches.
+Static stability
+Independent startup
+Circular dependencies can prevent each dependency from recovering during a failure. We design services to reach a running state, with potentially degraded capabilities, if its dependencies are unavailable during service start. After the dependencies come online, the service can return to full operational capability. This prevents the type of crash-loop failure where systems never recover.
+Pre-provisioning
+When impairments occur, such as the loss of power in an Availability Zone, this can cause resources to be unavailable, like Amazon EC2 instances. In this case, for a service deployed across three Availability Zones, losing a third of the fleet’s capacity can lead to overload. One approach to resolve that capacity loss would be to let Amazon EC2 Auto Scaling replace the lost instances. However, this creates a dependency on the Amazon EC2 control plane to launch new instances. To remove that dependency in the service’s recovery path, Amazon EC2 instances are pre-provisioned in the remaining AZs to absorb the load. This approach works for noncompute resources as well such as AWS accounts, Amazon S3 buckets, IAM roles, and Amazon
+SQS queues.
+Maintain existing state
+If state or configuration information is provided by a dependency, the service can choose to maintain the existing state. When the dependency is unavailable, the service continues to operate with its last known state of the world. It might not have the most recent updates, but it operates the same way it did before the dependency became impaired. In Amazon EC2, all the configuration information for existing Amazon EC2 instances is stored in the data plane as a read-only copy of the control plane’s information. This allows the data plane to operate correctly even if the control plane is unavailable.
+Asynchronous interaction
+Services that are strongly coupled together with a dependency in a synchronous way means that if the dependency is unavailable, so is the service. If their interactions are instead asynchronous, work can be queued or delayed during temporary periods of unavailability. For example, updates from the control plane can be pushed to the data plane asynchronously so that control plane actions succeed even if there’s a transient condition that would have prevented applying the update synchronously. These types of queues need to be bounded so the service doesn’t create an insurmountable queue.
+Static stability
+These patterns help make sure that even if the ability to create, modify, or delete resources is impaired, existing resources remain available. Static stability is a concept that’s deeply ingrained in how AWS designs its services, but it’s also a pattern that you can use. Design your application to operate statically during failure and avoid control plane dependencies for recovery. For more details on static stability, control planes, and data planes, see the Amazon Builders’ Library article
+Static stability using Availability Zones.
+Static stability
+AWS service types
+AWS operates three different categories of services based on their fault isolation boundary: zonal,
+Regional, and global. This section describes in more detail how these different types of services have been designed so that you can determine how failures within a service of a certain service type might impact your application running on AWS. It also provides high-level guidance on how to architect your applications to use these services in a resilient way.
+Topics
+• Zonal services
+• Regional services
+• Global services
+Zonal services
+You can use zonal services, such as Amazon EC2 and Amazon EBS, to provision and operate resources in an Availability Zone that you specify. Zonal services have zonal data planes that operate independently in each Availability Zone within a Region, and more importantly, fail independently in each Availability Zone. We call this pattern Availability Zone Independence (AZI).
+In some cases, such as with Amazon EC2, the service also includes zonal control planes for zonally aligned operations, such as launching an Amazon EC2 instance. Each zonal service also provides a regional control plane endpoint to manage regionally scoped functionality and simplify interacting with the service’s zonal control planes by providing a routing and aggregation layer. This is shown in the following figure.
+Zonal services
+A zonal service with zonally isolated control planes and data planes
+Zonal data planes don’t take dependencies on components in other Availability Zones or on regional services, which helps prevent simultaneous correlated failures. It also allows them to remain operational if regional services are impacted. As a result, the scope of impact for a zonal service’s data plane resources is typically a single Availability Zone in a Region. By using multiple
+Availability Zones, you can implement redundant application replicas that provide isolation to single-AZ failures and allow you to recover by partitioning off the impacted AZ from your application.
+AWS Local Zones, Wavelength Zones, and Outposts bring the data plane of select AWS services closer to end users. The control planes for these services reside in the parent Region. Your Local
+Zone or Outposts instance will have control plane dependencies for zonal services like Amazon EC2 and Amazon EBS in the Availability Zone where you created your Local Zone or Outposts subnet.
+They will also have dependencies on regional control planes for regional services like Elastic Load
+Balancing, security groups, and the Amazon Elastic Kubernetes Service (Amazon EKS)-managed
+Kubernetes control plane (if you use Amazon EKS). For additional information specific to Outposts, see the Outposts documentation and support and maintenance FAQ.
+There are two best practices for using zonal service fault boundaries to improve the resilience of your applications.
+First, design your application to detect single-Availability Zone impairments and successfully shift traffic away from the affected zone. You should use per-AZ health metrics, either custom application metrics or AWS-provided metrics such as the per-AZ HTTPCode_Target_5XX_Count metrics from Application Load Balancers, to determine when an Availability Zone is unhealthy. To
+Zonal services enable rapid recovery, you can use zonal shift to redirect traffic away from the impaired Availability
+Zone, or zonal autoshift to automatically initiate a shift based on AWS telemetry of Availability
+Zone health.
+Traffic shifting must extend to the dependencies used by your application so that requests don’t re-enter the impaired Availability Zone. This requires deploying dependencies redundantly across multiple Availability Zones and ensuring that request routing, service discovery, and data access paths respect Availability Zone isolation during a shift. Recovering from single-Availability Zone impairments should be tested regularly using the AWS Fault Injection Service (FIS) and zonal shift so you’re confident the process will work when you need it.
+You can also take advantage of Availability Zones by following some of the same best practices
+AWS uses for its own services, such as only deploying changes to a single Availability Zone at a time and shifting work away from an Availability Zone when that change has unexpected results.
+For more details about Availability Zone recovery, see the Advanced Multi-AZ Resilience Patterns whitepaper.
+Second, design your application to be statically stable to single-Availability Zone impairments, as described in Static stability using Availability Zones. For multi-Availability Zone architectures, plan for the simultaneous loss of an Availability Zone’s worth of capacity. Rather than launching new resources in response to a failure, a statically stable approach uses pre-provisioned capacity to make sure that sufficient resources are already available.
+Static stability enables faster recovery by eliminating resource provisioning as a recovery step and reduces the risk that control plane impairments impact your ability to recover successfully.
+This pattern is also recommended when using Local Zones or Outposts, where control plane impairments or interruptions in connectivity to the parent Region can affect recovery. As with any resilience strategy, you should weigh the trade-offs of static stability, such as increased cost, against the risk of exceeding your application’s recovery time objectives.
+Zonal service best practices
+• Remove cross-AZ dependencies, or provide multi-AZ redundancy of dependencies, to prevent cascading failures across AZs
+• Use per-AZ observability to detect single-AZ impairments
+• Make your application statically stable to single-AZ impairments
+• Recover from a single-AZ impairment by partitioning off the affected AZ
+Zonal services
+Regional services
+Regional services are built on top of multiple Availability Zones, using their isolation and redundancy to transparently reduce infrastructure failures as a category of availability and durability risk for your workloads. For example, Amazon S3 spreads requests and data across multiple Availability Zones by default and is designed to automatically recover from the failure of a single Availability Zone. Regional services are also isolated from service disruptions in other
+Regions.
+Many customers meet their resilience objectives within a single AWS Region with zonal and regional fault isolation. However, some applications might require additional redundancy to tolerate the impairment of a regional AWS service. Because of the physical and logical separation between AWS Regions, you can use multiple Regions to create bounded recovery times to a wide range of infrastructure- and application-level failures.
+Multi-Region architectures involve tradeoffs in cost, effort, data consistency, latency, and operational burden. If you choose to build multi-Region applications, you should consider your recovery requirements, data access and consistency requirements, operational processes, and dependencies. For more information on multi-Region architectures, see AWS Multi-Region
+Fundamentals and Disaster Recovery of Workloads on AWS.
+The best practices for multi-Region applications are similar to multi-AZ applications. First, make sure you don’t have cross-Region dependencies, or that your applications are able to gracefully degrade when a dependency is unavailable. Your application should be able to successfully run without network connectivity to resources in the impaired Region.
+Second, consider pre-provisioning capacity in the failover Region to absorb the load from the impaired Region. While you shouldn’t plan for the control plane to be impaired in the failover Region, other customers might also be failing over and competing for similar capacity requirements. The only way to guarantee you can acquire capacity in both multi-AZ and multiRegion applications is to already be running the capacity or using an On-Demand Capacity
+Reservation (ODCR). If you use a multi-Region approach that doesn’t have all of your required capacity pre-provisioned (such as with pilot light or warm standby approaches), you risk not being able to immediately acquire the required capacity to match what you have provisioned in your primary Region. This might delay your ability to recover, missing your recovery time objective and removing the consistent, bounded recovery you expect. AWS makes no guarantees about the available capacity in any single Availability Zone or Region.
+Regional services
+This approach presents a cost tradeoff that you should weigh against the business impact of not being able to provision the capacity you require. To reduce the cost impact of pre-provisioning capacity, you can run non-production applications or async or batch type applications on the capacity in the failover Region. Then, protect this capacity with ODCRs. During a failover, you would terminate the instances running these lower-tier applications and re-provision that capacity for the more critical applications that are being failed over. The ODCRs make sure you still have access to this capacity during the termination and re-provisioning process.
+If you choose not to pre-provision capacity, you can use approaches like instance type flexibility and Availability Zone flexibility. If you’re able to run your application on a variety of Amazon
+EC2 instance families and sizes, you will have a better chance of acquiring your desired capacity.
+Amazon EC2 Auto Scaling mixed instances groups and Amazon EC2 Fleet support this capability.
+AWS manages Amazon EC2 capacity at the Availability Zone level, so being flexible about which
+Availability Zones you scale capacity in can also help. For the purpose of regional failover, being unbalanced across the Availability Zones in your recovery Region might be acceptable.
+Finally, you can combine some of these approaches with patterns like load shedding and graceful degradation. If immediately acquiring your required capacity isn’t possible, but you can provision some or have a warm standby, you might choose to accept some traffic while load shedding additional traffic to protect your application from overload. Alternatively, you can choose to only offer specific functionality while you operate at reduced capacity. Whichever approach you choose for multi-Region failover, make sure you test the process regularly so that you’re confident it will work when you need it.
+Regional services best practices
+• Plan for potential impact to regional AWS service control planes and data planes and build multi-Region applications as required
+• Build multi-Region applications using an intentional approach for capacity planning
+• Remove cross-Region dependencies in your applications
+• Plan to recover your application from regional service impairments, either through graceful degradation or regional failover
+• Test that plan regularly
+Regional services
+Global services
+In addition to regional and zonal AWS services, there’s a small set of AWS services whose scope is considered global. This is because their resources aren’t Region-specific. Global AWS services still follow the conventional AWS design pattern of separating the control plane and data plane to achieve static stability. The significant difference for most global services is that their control plane is hosted in a single AWS Region, while their data plane is globally distributed.
+Using a global service control plane in your runtime operations, or multi-AZ or multi-Region recovery workflows can introduce single points of failure in your platforms and applications. You should avoid single point of failure dependencies that prevent your applications from recovering.
+However, you shouldn’t expect failure simultaneously in multiple Regions, so this risk is present typically in two situations.
+• Your multi-AZ or multi-Region application runs in the same Region as a global service control plane whose services you depend on during failover and recovery
+• Your application depends on a global service control plane for runtime operations outside of the
+Region your application operates in
+To make your applications more resilient to the impairment of global AWS services, you should remove global service control plane dependencies in your recovery path and be able to gracefully degrade if you use them in your runtime operations. This allows your applications to be statically stable to global service control plane impairments. There are three different types of global services you should consider as you build resilience in your applications and platforms.
+Global services that are unique by partition
+Some global AWS services exist uniquely in each AWS partition (referred to in this paper as partitional services). Some partitional services, such as AWS Network Manager, are control planeonly and orchestrate the data plane of other services. Other partitional services, such as IAM, operate their data plane independently across all Regions in the partition. Failures in a partitional service data plane don’t impact services in other partitions. There are also some global services that operate their data planes in the global points of presence network and within some or all the
+AWS Regions in the partition. This separation of control plane and data plane for IAM in a single partition is shown in the following figure.
+Global services
+The IAM control plane is hosted in a single AWS Region and its data plane is globally distributed within each Region in the partition
+The following table lists the partitional AWS services, where their control plane is located in the aws partition, and whether their data plane runs in the Regions of the partition, the PoP network, or both. Not all services are available in all partitions.
+Service
+Control plane
+Data plane in
+Regions
+Data plane in
+PoPs
+IAM us-east-1
+X
+AWS Organizations* us-east-1
+AWS Account Management us-east-1
+X
+Amazon Application Recovery
+Controller (ARC) us-west-2
+X
+AWS Network Manager* us-west-2
+Global services that are unique by partition
+Service
+Control plane
+Data plane in
+Regions
+Data plane in
+PoPs
+Amazon Route 53** us-east-1
+X
+X
+Amazon CloudFront us-east-1
+X
+X
+AWS WAF Classic for
+CloudFront us-east-1
+X
+AWS WAF for CloudFront us-east-1
+X
+AWS Certificate Manager for
+CloudFront us-east-1
+X
+AWS Global Accelerator us-west-2
+X
+AWS Shield Advanced us-east-1
+X
+X
+*These are control plane-only services that don’t provide a distinct data plane that you use directly
+**This includes private hosted zones, public hosted zones, and health checks. Private hosted zones and health checks aren’t hosted in the PoP network.
+During a failure impacting the Region hosting the control planes for these services, or a failure impacting the control plane itself, you might be unable to use the CRUDL-type operations provided by these services. If you have taken dependencies on these operations in your recovery strategy, that strategy might be less likely to succeed than if you only rely on the data plane of these services. You should also consider that most AWS global services also provide a global AWS
+Management Console hosted in the same Region as their control plane. You should avoid console dependencies for these services in the same fashion as their control planes.
+Global services best practices
+To be statically stable to a global service control plane impairment, you shouldn’t rely on the control plane functionality or the AWS Management Console functionality of the global service for recovery. If your service has a runtime dependency on one of these global
+Global services that are unique by partition service control planes, you should plan to gracefully degrade when the control plane is degraded or unavailable.
+Globally scoped operations
+This category is composed of specific control plane operations within a service that have a global impact scope, not entire services like the previous category. These service operations have a crossRegion control plane dependency. During a failure impacting the underlying global dependency, you might be unable to use the CRUDL-type actions of the dependent operations. These operations are described in the following sections.
+Provisioning resources with DNS in Amazon Route 53
+Many AWS services create resources with resource-specific DNS names. For example, when you provision a load balancer, the Elastic Load Balancing service creates a public DNS record like nameid.elb.us-east-2.amazonaws.com and health checks in Route 53 for the ELB. This relies on the Route 53 control plane in us-east-1. Other services that you use might also need to provision an ELB, create Route 53 DNS records, or create Route 53 health checks as part of their control plane workflows.
+In December 2025, we announced that Route 53 supports a standby control plane endpoint in uswest-2. This gives your applications and AWS services the ability to continue to publish, update, or delete public Route 53 records as part of your runtime provisioning or recovery operations after an event impacting the primary control plane in us-east-1. Some AWS services use an internal version of this feature to continue resource provisioning and perform recovery during a service disruption in us-east-1.
+The following is a list of services whose control plane depends on the Route 53 control plane in us-east-1 to create, update, or delete DNS records, hosted zones, or create Route 53 health checks. This list isn’t exhaustive; it’s meant to highlight some of the most commonly used services whose control plane actions for creating, updating, or deleting resources depend on the Route 53 control plane, and which use the internal recovery endpoint (at the time of publication, October
+2026).
+Globally scoped operations
+Service
+Uses recovery endpoint
+Amazon VPC Lattice
+X
+Amazon Relational Database Service
+X
+Elastic Load Balancing (ELB)
+X
+Amazon DocumentDB
+X
+Amazon Neptune
+X
+Amazon Redshift and Redshift Serverless
+X
+Amazon ElastiCache
+X
+Amazon MemoryDB
+X
+Amazon DynamoDB Accelerator (DAX)
+X
+AWS Elastic Beanstalk
+X
+AWS Elemental MediaConvert
+X
+Amazon CloudFront
+X
+Amazon EKS
+Amazon API Gateway REST and HTTP APIs
+AWS PrivateLink VPC endpoints
+AWS Lambda URLs
+AWS Global Accelerator
+Amazon OpenSearch Service
+Amazon Elastic Container Service (Amazon ECS)*
+Globally scoped operations
+*With DNS-based Service Discovery, which uses the AWS Cloud Map API to manage Route 53 DNS
+Amazon S3
+The following Amazon S3 control plane operations have an underlying dependency on us-east-1 in the aws partition. A failure impacting the Amazon S3 control plane in us-east-1 might cause these control plane actions to be impaired in other Regions:
+PutBucketCors
+DeleteBucketCors
+PutAccelerateConfiguration
+PutBucketRequestPayment
+PutBucketObjectLockConfiguration
+PutBucketTagging
+DeleteBucketTagging
+PutBucketReplication
+DeleteBucketReplication
+PutBucketEncryption
+DeleteBucketEncryption
+PutBucketLifecycle
+DeleteBucketLifecycle
+PutBucketNotification
+PutBucketLogging
+DeleteBucketLogging
+PutBucketVersioning
+PutBucketPolicy
+DeleteBucketPolicy
+PutBucketOwnershipControls
+DeleteBucketOwnershipControls
+PutBucketAcl
+PutBucketPublicAccessBlock
+DeleteBucketPublicAccessBlock
+Amazon S3 bucket names are globally unique and all calls to the CreateBucket and
+DeleteBucket APIs depend on us-east-1 in the aws partition to help make sure name uniqueness, even though the API call is directed at the specific Region in which you want to create or delete the bucket. If you have critical bucket creation workflows, you shouldn’t depend on the availability of any specific spelling of a bucket name, particularly those following a discernible pattern.
+Globally scoped operations
+The control plane for Amazon S3 Multi-Region Access Points (MRAP) is hosted only in us-west-2 and requests to create, update, or delete MRAPs target that Region directly. The control plane for MRAP also has underlying dependencies on Global Accelerator in us-west-2, Route 53 in us-east-1, and ACM in each Region where the MRAP is configured to serve content from. You shouldn’t depend on the availability of the MRAP control plane in your recovery path or in your own systems’ data planes. This is distinct from MRAP failover controls that are used to specify active or passive routing status for each of your buckets in the MRAP. These APIs are hosted in five
+AWS Regions through integration with Amazon Application Recovery Controller routing controls and can be used to effectively shift traffic through data plane operations, without a dependency on a control plane.
+Amazon API Gateway edge-optimized endpoints
+Amazon API Gateway provides edge-optimized API endpoints. Creating these endpoints depends on the CloudFront control plane in us-east-1 to create the distribution in front of the API
+Gateway regional endpoint.
+Globally scoped operations best practices
+All the operations discussed in this section are control plane actions, not data plane. If your applications are configured to be statically stable, these dependencies shouldn’t impact your recovery path, keeping in mind that static stability requires additional work or services to implement.
+Global endpoints
+Another subset of AWS services provide global API endpoints that don’t specify an AWS
+Region in their domain name. AWS hosts these global endpoints in a single Region while also offering regional endpoints. These include the AWS Security Token Service (AWS STS), the AWS
+Management Console, and the AWS Sign-In APIs. The capabilities offered by these services with global endpoints are equivalent in all Regions. For example, the credentials vended from a regional
+AWS STS endpoint are valid in any Region. Similarly, instead of relying on the console global endpoint to redirect you to your last used Region, you can access the management console of that
+Region directly.
+Global endpoints
+Global endpoint best practices
+Use the Region-specific endpoint for services that offer a global endpoint to avoid unintended dependencies on other Regions.
+Single-Region services
+A few AWS services are only supported in a single Region or can only be deployed in a single
+Region of your choosing. The same guidance for implementing static stability provided for other global services applies to these services when you need to plan for dependencies on their control planes and data planes.
+• AWS HealthScribe – This feature of Amazon Transcribe is only offered in us-east-1.
+• AWS Marketplace – The following AWS Marketplace services are only offered in us-east-1:
+AWS Marketplace Catalog API, AWS Marketplace Commerce Analytics, and AWS Marketplace
+Entitlement Service
+• Billing and Cost Management – The following billing and cost management services are only offered in us-east-1: AWS Cost Explorer, AWS Cost and Usage Reports, AWS Cost Optimization
+Hub, AWS Data Exports, and AWS Free Tier
+• AWS Billing Conductor – This service is only offered in us-east-1.
+• Amazon Chime – This service is only offered in us-east-1.
+• Amazon Chime SDK – The Legacy Chime SDK service is only offered in us-east-1.
+• AWS DeepRacer – This service is only offered in us-east-1.
+• AWS Device Farm – This service is only offered in us-west-2.
+Single-Region services best practices
+Avoid using single-Region services in your recovery workflows.
+Single-Region services
+Global services best practices
+The following section documents the best practices for using each global service and several services that depend on a global service like Route 53. This guidance can help you safely take dependencies on global services while minimizing single points of failure in your applications.
+Topics
+• Partitional services best practices
+• Global endpoint best practices
+• Globally scoped operations best practices
+Partitional services best practices
+This section provides best practices for using partitional services in your recovery operations.
+This section covers the following topics:
+• the section called “IAM”
+• the section called “AWS Organizations”
+• the section called “AWS Account Management”
+• the section called “Amazon Application Recovery Controller (ARC)”
+• the section called “AWS Network Manager”
+• the section called “Route 53”
+• the section called “Amazon CloudFront”
+• the section called “Lambda@Edge”
+• the section called “CloudFront Functions”
+• the section called “CloudFront KeyValueStore”
+• the section called “ACM for CloudFront”
+• the section called “AWS WAF and WAF Classic”
+• the section called “AWS Global Accelerator”
+• the section called “AWS Shield Advanced”
+Partitional services best practices
+AWS Identity and Access Management
+The IAM control plane consists of all public IAM APIs (including Access Advisor but not IAM Access
+Analyzer or IAM Roles Anywhere). This includes actions like CreateRole, AttachRolePolicy,
+ChangePassword, UpdateSAMLProvider, and UpdateLoginProfile. The IAM data plane provides authentication and authorization for IAM principals in each AWS Region. During a control plane impairment, CRUDL type operations for IAM might not work, but authentication and authorization for existing principals will continue to work.
+When you’re planning for dependencies on IAM, you shouldn’t rely on the IAM control plane in your recovery path. For example, a statically stable design for a break-glass admin user would be to create a user with the appropriate permissions attached, have the password set and the access key and secret access key provisioned, and then lock those credentials in a physical or virtual vault.
+When required during an emergency, retrieve the user credentials from the vault and use them as needed.
+During a failover, you should not rely on the IAM control plane. Instead, pre-provision IAM roles to use with resources that you provision as part of your recovery. For example, use an existing role with a Lambda function that you provision in your recovery workflow. A common pitfall when you provision your resources using infrastructure as code (IaC) is including all the IAM resources required for your application in the same IaC as the application itself. When you attempt to provision your recovery environment using your IaC definition, it also attempts to provision IAM resources. Instead, separate out the IAM resources from your application and reference them through parameters. By doing this, you can deploy your IAM resources once and then deploy the same application stack in multiple Regions without a dependency on IAM resource provisioning.
+A non-statically stable approach would be to provision IAM users during a failure, or having the user pre-provisioned, but only attaching the admin policy when required. Similarly, provisioning
+IAM resources during a failover process, for example a backup and restore approach where you launch IaC, would also not be statically stable. Both approaches depend on the IAM control plane to succeed.
+AWS Organizations
+The AWS Organizations control plane consists of all public Organizations APIs like
+AcceptHandshake, AttachPolicy, CreateAccount, CreatePolicy, and ListAccounts.
+There’s no data plane for AWS Organizations. The service orchestrates the data plane for other services like IAM. During a control plane impairment, CRUDL type operations for Organizations
+IAM might not work, but the policies, like service control policies (SCP), resource control policies (RCP), and tag policies, will continue to work and be evaluated as part of the IAM authorization process.
+Delegated admin capabilities and multi-account features in other AWS services that are supported by Organizations will also continue to work.
+When you’re planning for dependencies on AWS Organizations, you shouldn’t rely on the
+Organizations control plane in your recovery path. Instead, implement static stability in your recovery plan. For example, a non-statically stable approach might be to update SCPs to remove restrictions on allowed AWS Regions using the aws:RequestedRegion condition, or to enable admin permissions for specific IAM roles. This relies on the Organizations control plane to make these updates. A statically stable approach would be to use session tags to grant the use of admin permissions. Your identity provider (IdP) can include session tags that can be evaluated against the aws:PrincipalTag condition, which helps you to dynamically configure permissions for certain principals while allowing your SCPs and RCPs to remain static. This removes dependencies on the
+Organizations control plane.
+AWS Account Management
+The AWS Account Management control plane consists of all public APIs for managing an
+AWS account, such as GetContactInformation and PutContactInformation. It also includes creating or closing a new AWS account through the management console. The APIs for
+CloseAccount, CreateAccount, CreateGovCloudAccount, and DescribeAccount are part of the AWS Organizations control plane. Creating an AWS GovCloud (US) account relies on the AWS Account Management control plane. Also, AWS GovCloud (US) accounts must be 1:1 linked to an AWS account in the aws partition. Creating accounts in the aws-cn and aws-eusc partitions doesn’t rely on resources in the aws partition. The data plane for AWS accounts is the accounts themselves. During a control plane impairment, CRUDL-type operations (like creating a new account or getting and updating contact information) for AWS accounts might not work.
+References to the account in IAM policies will continue to work.
+When you’re planning for dependencies on AWS Account Management, you shouldn’t rely on the account management control plane in your recovery path. Although the account management control plane doesn’t provide functionality that you would typically use in a recovery situation, there might be times when you would. For example, a statically stable design would be to preprovision all the AWS accounts you need for failover. A non-statically stable design would be to create new AWS accounts during a failure event to host your failover resources.
+AWS Account Management
+Amazon Application Recovery Controller (ARC)
+Amazon Application Recovery Controller (ARC) provides three separate functions: routing control,
+Region switch, and zonal shift. Zonal shift is a regional service. The global control plane for ARC routing control consists of the Recovery Readiness API and the Recovery Control Configuration API.
+The control plane for the Region switch API is also global. These are documented in the Amazon
+Application Recovery Controller endpoints and quotas. You manage readiness checks, routing control setup, cluster operations, and Region switch plans by using these global control planes.
+The recovery control data plane of ARC is your recovery cluster, which manages the routing control values that are queried by Route 53 health checks and implements the safety rules. The data plane functionality of ARC is accessed through your recovery cluster APIs such as https:// aaaaaaaa.route53-recovery-cluster.eu-west-1.amazonaws.com.
+Region switch has independent data planes in each AWS Region. You should use the data plane for recovery actions, that is, for executing Region switch plans. For a list of the data plane operations, see the Region switch API operations.
+You shouldn’t rely on the ARC global control plane in your recovery path. For ARC recovery control, there are two best practices that help implement this guidance. First, bookmark or hard code the five regional cluster endpoints. This removes the need to use the DescribeCluster control plane operation during a failover scenario to discover the endpoint values. Second, use the ARC cluster APIs by using the AWS CLI or AWS SDK to perform updates to routing controls instead of the console. This removes the console as a dependency for your failover plan and helps make sure that it depends only on data plane actions.
+AWS Network Manager
+The AWS Network Manager service is primarily a control plane-only system. Its purpose is to centrally manage the configuration of your AWS Cloud wide area networking (WAN) core network and your AWS Transit Gateway network across AWS accounts, Regions, and on-premises locations.
+It also aggregates your Cloud WAN metrics in us-west-2, which can also be accessed through the CloudWatch data plane. If Network Manager is impaired, the data plane of the services it orchestrates will not be impacted. The CloudWatch metrics for Cloud WAN are also available in us-west-2. If you want historical metric data, like bytes in and out per Region, to understand how much traffic might shift to other Regions during a failure impacting us-west-2, or for other operational purposes, you can export those metrics as CSV data directly from the CloudWatch console or using this method: Publish Amazon CloudWatch metrics to a CSV file. The data can be
+Amazon Application Recovery Controller (ARC) found under the AWS/Network Manager namespace and you can perform this on a schedule you choose and store it in Amazon S3 or in another data store you select. To implement a statically stable recovery plan, don’t use AWS Network Manager to make updates to your network or rely on data from its control plane operations for failover input.
+Amazon Route 53
+The Route 53 control plane consists of all public Route 53 APIs covering functionality for hosted zones, records, health checks, DNS query logs, reusable delegation sets, traffic policies, and cost allocation tags. It’s hosted in us-east-1 with an optional accelerated recovery option for public hosted zones in us-west-2. Domain registration is only hosted in us-east-1.
+The data plane for Route 53 consists of three parts, the public authoritative DNS resolution service, the private DNS service, and the health check service. In the aws partition, the data plane for public hosted zones runs across hundreds of PoP locations and in each AWS Region. In other partitions like aws-us-gov and aws-cn, the data plane for public hosted zones runs in multiple
+AWS Regions in the partition. The data plane for private hosted zones runs in each AWS Region in the partition. The data plane for the health check service runs across multiple AWS Regions where it performs the health checks, aggregates the results, and delivers them to the data plane of Route 53 public and private DNS and AGA. During a control plane impairment, CRUDL-type operations for Route 53 might not work, but DNS resolution and health checks, and updates to routing resulting from changes in health checks, will continue to work.
+The accelerated recovery option is best suited for situations where you must provision new resources that have new IP addresses that can’t be pre-provisioned and failed over with Route 53 health checks. For example, if you’re using service discovery and you need to replace a failed
+Amazon EC2 instance with a new one. When you’re planning for dependencies on Route 53, you shouldn’t rely on the Route 53 control plane in your recovery path for failover and recovery between Regions or to shift away from an Availability Zone. Instead, you should implement a statically stable design that uses the status of health checks to perform multi-Region failover or use zonal shift for Multi-AZ recovery. Route 53 health checks can monitor:
+• Amazon Application Recovery Controller (ARC) routing controls
+• Amazon ARC Region Switch health check execution block
+• HTTP/S and TCP endpoints
+• CloudWatch alarms
+• Calculated health checks
+Route 53
+When configuring Route 53 health checks, you should have a manual way to force failover and optionally, an automated approach as well. Amazon ARC routing controls and the Amazon ARC
+Region Switch health check execution block options provide this capability. You can also perform manual failover using an HTTP/S or TCP endpoint where you control the response, like an Amazon
+S3 bucket as described in Creating Disaster Recovery Mechanisms using Route 53. This can also be performed with a CloudWatch alarm where you publish metrics directly that would cause the alarm to transition to the ALARM state (in this case the alarm isn’t monitoring metrics published by your applications, but rather metrics that a failover system publishes for the sole purpose of triggering failover).
+When using the CloudWatch alarm approach there are several important things to consider. First, the health checks for CloudWatch alarms are performed in two Availability Zones in three Regions to gather six signals (as opposed to the eight Regions that are used for HTTP/S and TCP endpoints).
+The health checkers must still consider at least 18% of their results to be healthy to consider the health check to pass, which requires two or more data points for CloudWatch alarms.
+Next, the health checkers must collect data from CloudWatch metrics to make their health evaluation. If there are no data points in the metric data, Route 53 relies on the
+InsufficientDataHealthStatus, which might be healthy, unhealthy, or last known status.
+If the metric will be unavailable frequently or for long periods (longer than a few hours), we recommend that you not use the last known status. If the metric is unavailable, meaning it can’t be retrieved by the health checker rather than only missing data, the health checks always use the last known status.
+If the alarm is in the same Region that’s impaired, for either automatic or manual failover, the health check system might not be able to retrieve CloudWatch metrics and will continue to use the last known status. To help make sure correlated impairments to CloudWatch in the Region you’re trying to fail away from don’t prevent you from failing over, you should place the alarm in an alternate Region. For example, if you primarily operate in us-east-1, you can place the alarm in us-west-2. If the alarm is monitoring application metrics, they would also need to exist in the other Region, which might require updates to your observability solution.
+To implement a pattern that allows for both automated failover and manual failover, you can use a calculated health check in Route 53 where one of the checks is based on your alarm in the primary
+Region and another monitors an option where you control the response to the health check. You would configure the health check to use Report healthy when all health checks are healthy (AND). This makes sure that if either target is unhealthy, the overall record is considered unhealthy.
+Route 53
+A non-statically stable design would be to update the value of a Route 53 resource record using the
+ChangeResourceRecordSets API, change the weight of a weighted record, or create new records to perform failover. These approaches depend on the Route 53 control plane.
+Amazon CloudFront
+The Amazon CloudFront control plane consists of all public CloudFront APIs for managing distributions. The data plane is the distribution itself served from the PoPs in the edge network. It performs the request handling, routing, and caching of your origin content. During a control plane impairment, CRUDL-type operations for CloudFront (including invalidation requests) might not work, but your content will continue to be cached and served, origin failovers will continue to work, and any associated CloudFront functions will continue to execute.
+When you’re planning for dependencies on CloudFront, you shouldn’t rely on the CloudFront control plane in your recovery path. For example, a statically stable design would be to use automated origin failovers to mitigate the impact from an impairment to one of your origins.
+Alternatively, you can use approaches described in the preceding the section called “Route 53” section to failover to a different CloudFront origin using DNS. You can also combine these approaches as described in Improve web application availability with CloudFront and Route 53 hybrid origin failover. A non-statically stable design would be to manually update the configuration of your distribution and origins in response to an origin failure or send invalidation requests. This approach would depend on the CloudFront control plane.
+Lambda@Edge
+The Lambda@Edge service runs its data plane in the CloudFront Regional Edge Caches (REC).
+The service’s control plane is hosted in us-east-1. The PoP location that receives the request forwards it to a pre-determined REC to handle the function invocation. You can’t control which
+Region handles Lambda@Edge invocations from specific PoPs, but CloudFront can shift invocations to other RECs when they observe a service disruption in one Region.
+Don’t rely on deploying or updating Lambda@Edge functions as part of your recovery path.
+Instead, a statically stable design would be to use dynamic lookups to the data plane of other services. For example, instead of changing the function code to rewrite the origin domain of a request, use a DynamoDB Global Table to look up the correct origin domain to send the request.
+This avoids control plane dependencies to perform failover with Lambda@Edge functions.
+Although very unlikely, internet routing protocols might send a user request to a PoP that isn’t the closest geographically to the user. CloudFront doesn’t have control over this routing and as a
+Amazon CloudFront result, an unexpected REC might process a user request. If Lambda@Edge invocations are impaired in a Region, users from other geographic areas might see impact. If the event is impacting services in us-east-1, both Lambda@Edge invocations and the control plane for Lambda@Edge or
+CloudFront might be impacted simultaneously.
+As a result, you may not be able to recover from the service disruption by disabling Lambda@Edge processing or modifying your CloudFront distribution. Lambda@Edge can shift invocations away from a Region on your behalf in response to a service disruption. However, depending on your use case, you should consider whether CloudFront Functions, which execute in the PoP rather than in a
+Region, provides a more resilient alternative.
+Amazon CloudFront Functions
+CloudFront Functions is a global service whose control plane is hosted in us-east-1 and consists of all public APIs for the service. The service’s data plane runs in each PoP location alongside your distribution. Don’t rely on deploying or updating CloudFront Functions as part of your recovery path. Instead, a statically stable approach for recovery from an origin disruption would be to use automatic origin failover or origin failover with DNS as described in the preceding section.
+Amazon CloudFront KeyValueStore
+The CloudFront KeyValueStore is a global service hosted in us-east-1 that consists of the
+APIs for creating, updating, reading, and deleting key stores and values. The contents of each
+KeyValueStore are distributed to all edge locations for low latency reads and can be performed without dependency on us-east-1.
+CloudFront functions can be used to rewrite the request origin to perform dynamic origin failover.
+If your function looks up the health status of each origin from a KeyValueStore to perform dynamic failover, updates to that health status key value depends on the CloudFront KeyValueStore API in us-east-1, which might not succeed if the API in us-east-1 is impaired. A statically stable approach for recovery from an origin disruption would be to use automatic origin failover or origin failover with DNS as described in the preceding section.
+AWS Certificate Manager (ACM) for CloudFront
+If you’re using custom certificates with your CloudFront distribution, you also have a dependency on ACM. Using custom certificates with your CloudFront distribution relies on the ACM control plane in us-east-1. During a control plane impairment, your existing certificates configured in your distribution will continue to work as will automatic certificate renewals. Don’t rely on changing the distribution’s configuration or creating new certificates as part of your recovery path.
+Amazon CloudFront
+AWS Web Application Firewall (WAF) and WAF Classic
+If you’re using AWS WAF with your CloudFront distribution, you have a dependency on the
+WAF control plane, which is also hosted in us-east-1. During a control plane impairment, the configured web access control lists (ACLs) and their associated rules continue to function. Don’t rely on updating your WAF web ACLs as part of your recovery path.
+AWS Global Accelerator
+The Global Accelerator control plane consists of all public Global Accelerator APIs. The data plane is the network routing of the anycast IP addresses provided by Global Accelerator to your registered endpoints. Global Accelerator also uses Route 53 health checks to determine the health of your Global Accelerator endpoints, which is part of the Route 53 data plane. During a control plane impairment, CRUDL-type operations for Global Accelerator might not work. Routing to your existing endpoints, along with existing health checks, traffic dials, and endpoint weight configurations used to route or shift traffic to other endpoints and endpoint groups will continue to work.
+When you’re planning for dependencies on AGA, you shouldn’t rely on the Global Accelerator control plane in your recovery path. For example, a statically stable design would be to use the status of the configured health checks to fail away from unhealthy endpoints. See Deploying multiRegion applications in AWS using AWS Global Accelerator for examples of this configuration. A non-statically stable design would be to modify the Global Accelerator traffic dial percentages, edit endpoint groups, or remove an endpoint from an endpoint group during an impairment. These approaches would depend on the Global Accelerator control plane.
+AWS Shield Advanced
+The AWS Shield Advanced control plane consists of all public Shield Advanced APIs. This includes functionality like CreateProtection, CreateProtectionGroup, AssociateHealthCheck,
+DescribeDRTAccess, and ListProtections. The data plane is the distributed denial of service
+(DDoS) protection provided by Shield Advanced and the creation of Shield Advanced metrics.
+Shield Advanced also uses Route 53 health checks (which are part of the Route 53 data plane) if you’ve configured them. During a control plane impairment, CRUDL-type operations for Shield
+Advanced might not work, but the DDoS protection configured for your resources, in addition to responses to changes in health checks, will continue to function.
+When planning for dependencies on Shield Advanced, you shouldn’t rely on its control plane in your recovery path. Although the Shield Advanced control plane doesn’t provide direct
+AWS Global Accelerator functionality that you would typically use in a recovery situation, there might be certain situations when you would. For example, a statically stable design would be to have your DR resources already configured to be part of a protection group and have health checks associated with them as opposed to configuring that protection after the failure occurs. This prevents depending on the
+Shield Advanced control plane for recovery.
+Global endpoint best practices
+This section provides best practices for using services with global endpoints in your recovery operations.
+This section covers the following topics:
+• the section called “AWS STS”
+• the section called “AWS Management Console”
+• the section called “AWS Sign-In”
+• the section called “Third-party identity providers”
+AWS Security Token Service
+AWS STS is a data plane-only service. You can use it to request temporary credentials for IAM roles or for users you authenticate (federated users). AWS STS provides both a global (https:// sts.amazonaws.com) and regional endpoints https://sts.region.amazonaws.com. The regional endpoints are enabled by default in Regions that are also enabled by default. When you enable an opt-in Region, the STS endpoint for that Region is also enabled automatically. All STS actions, except AssumeRoot, don’t depend on the IAM control plane, and don’t have out-of-Region
+AWS dependencies.
+When planning for dependencies on AWS STS, AWS recommends using the regional endpoints. If your preferred regional endpoint is unavailable, you should failover to use
+STS in a different Region to retrieve credentials for use with the AWS CLI or AWS SDK using
+AssumeRole, GetFederationToken, or GetSessionToken with IAM user credentials or
+AssumeRoleWithSAML or AssumeRoleWithWebIdentity using federation. You shouldn’t rely on AssumeRoot in your recovery path because it depends on the IAM control plane.
+In April 2025, AWS made changes to the AWS STS global endpoint in Regions enabled by default to enhance its resilience and performance. AWS STS requests to the global endpoint are automatically
+Global endpoint best practices served in the same AWS Region as your applications when called from a VPC in that Region using the Route 53 Resolver. The current versions of the AWS SDK and AWS CLI released after
+July 31, 2025, default to using the regional endpoints. Both of these enhancements help make sure that STS provides regional isolation transparently to your applications. If you’re calling STS from outside an AWS VPC, or you aren’t using the VPC DNS resolver, you should configure your
+AWS Software Development Kit (AWS SDK) and AWS Command Line Interface (AWS CLI) to use a regional endpoint.
+AWS STS also provides outbound identity federation, so you can exchange your IAM credentials for a JSON Web Token (JWT). Third parties must validate these tokens when you use them. We provide an endpoint like https://abc12345-def4-5678-90abcdef12345678.tokens.sts.global.api.aws as the issuer in the JWT. These endpoints are hosted by CloudFront with origin failover configured and are available globally through the PoP network.
+When you configure IAM role trust policies for use with STS, the saml:aud context key comes from the SAML recipient, which is the regional AWS Sign-In Service endpoint in the Region where you called AssumeRoleWithSAML. To failover to another AWS STS endpoint to successfully retrieve credentials, either don’t use saml:aud as a condition key in your IAM role trust policy, use
+StringEquals with multiple endpoints listed, or use StringLike with a wildcard for the Region value, like https://*signin.amazonaws.com/.
+AWS Management Console
+The AWS Management Console provides a global endpoint, https://console.aws.amazon.com, and regional endpoints in the format https://region.console.aws.amazon.com, for accessing the console. The global endpoint DNS record uses latency-based routing to three separate Regions, us-east-2, ap-southeast-2, and eu-north-1. Those endpoints are hosted using AWS Global
+Accelerator, use Route 53 health checks for automated fail away, and have a manual option that
+AWS can use to disable the endpoint. After your request is processed by one of those three global endpoint hosts, you will be redirected to your default Region, which defaults to using your last accessed Region.
+When planning for dependencies on the console for recovery, you can choose to use the global endpoint and the redundancy provided by AWS. Alternatively, you can choose to use Regionspecific endpoints to directly control your dependencies and recovery process.
+If you have existing credentials, the regional console URL will take you directly to the AWS console.
+If you don’t have an authenticated session, this URL will automatically redirect you to the regional
+AWS Management Console sign-in service, https://region.signin.aws.amazon.com/, where you can sign in with an IAM user.
+Accessing the console through a regional console URL helps make sure your sign-in process only takes dependencies on Regions you specify.
+If the console itself is impacted in your primary Region and you need to fail away from that Region, you should have operational runbooks that can use the AWS SDK or AWS CLI to perform the failover without dependency on the console.
+AWS Sign-In
+AWS Sign-In provides a global endpoint, https://signin.aws.amazon.com, hosted in us-east-1, in addition to regional endpoints, https://region.signin.aws.amazon.com/. The sign-in service supports different sign-in operations, such as /saml, /console, /federation, and /oauth, which are primarily used for human access to the AWS Management Console. When planning for dependencies on the AWS Sign-In service, you should consider the following guidance.
+• AWS root user sign-in is now served across us-east-1, us-east-2, and us-west-2, with signin traffic distributed across all three Regions. This change reduces reliance on us-east-1 and improves resilience during service disruptions. However, if you need to deterministically sign in to a specific Region, use IAM roles or users instead.
+• The /console sign-in path, https://region.signin.aws.amazon.com/, for IAM user sign-in redirects to the global AWS Management Console, https://console.aws.amazon.com/ console/home, during the sign in workflow. The global console endpoint is hosted redundantly in three Regions. Avoid using the /console sign-in path if you want to strictly control which
+Regions you depend on during the sign-in workflow.
+• The /oauth operation shouldn’t be used directly for sign-in. To sign in with an IAM user, use the https://region.console.aws.amazon.com endpoint to initiate the sign-in workflow.
+• The /saml operation relies on AWS STS in the same Region but doesn’t have out of Region dependencies.
+• The /federation operation doesn’t have out of Region dependencies.
+If the /saml or the /federation operations are impacted in your desired Region for AWS
+Management Console access, you can follow two options.
+• Use the AWS Sign-In service in a different Region to gain access to the AWS Management
+Console. If required, you can switch Regions in the console after signing in. Follow the guidance in the Third-party identity providers section for information on updating your sign-in endpoints.
+AWS Sign-In
+• Use the break-glass procedure described in the the section called “AWS IAM Identity Center” section to use IAM user credentials to gain access to emergency operational roles.
+When you configure your IAM role trust policies for use with console sign-in, note that the saml:aud context key comes from the SAML recipient, which is the regional AWS Sign-In service endpoint in the Region where you used the /saml operation. To failover to another Sign-In service endpoint to access the console successfully, either don’t use saml:aud as a condition key, use
+StringEquals with multiple endpoints listed, or use StringLike with a wildcard for the Region value, like https://*signin.amazonaws.com/.
+Third-party identity providers
+Third-party identity providers (IdPs) and federation services, such as Okta, PingFederate, Microsoft
+Entra ID, Active Directory Federation Service, and Shibboleth Identity Provider will use one or more of these services that provide global endpoints as part of their authentication flow. Typically, this includes the sign-in SAML endpoint for the Assertion Consumption Service (ACS) URL and the AWS
+Management Console endpoint for the relay state. You should configure your IdP to use a regional sign-in endpoint, not the global endpoint, for the ACS URL, also sometimes called the relying party endpoint.
+If your IdP supports multiple ACS URLs, you can configure them ahead of time. If the primary
+Region you use for SAML login is impacted, you should have a runbook to update your IdP’s configuration to use a different regional endpoint. The credentials provided by the AWS Sign-In service can be used in any Region. If your IdP is configured to use the global AWS Management
+Console endpoint for the relay state and it’s impaired, you should update it to use the specific regional endpoint where you want to access your AWS resources.
+If your IdP is unavailable, you should pre-provision break-glass long-term IAM user credentials that are configured to use multi-factor authentication (MFA) and store the IAM user credentials and tokens securely in a physical or virtual vault. You can use the IAM user credentials to access your organizations or AWS accounts and assume operational IAM roles for managing your environment.
+More information about this approach can be found in the Organizing Your AWS Environment
+Using Multiple Accounts whitepaper. Make sure you regularly rotate these credentials as part of this plan, and follow the Security best practices in IAM.
+If you choose to sign in to the console with IAM user credentials as part of your break-glass process, use a regional console endpoint like https://region.console.aws.amazon.com/ to avoid dependencies on other AWS Regions for console access. If you use the IAM user credentials to
+Third-party identity providers assume an IAM role directly with AWS STS, make sure you specify a different endpoint than the impaired Region.
+Globally scoped operations best practices
+This section provides best practices for using services with globally scoped operations, particularly dependencies on Route 53, in your recovery operations.
+This section covers the following topics:
+• the section called “AWS IAM service-linked roles”
+• the section called “Application Load Balancers (ALB)”
+• the section called “Network Load Balancers (NLB)”
+• the section called “Amazon EC2”
+• the section called “Amazon RDS databases”
+• the section called “Microsoft SQL Server”
+• the section called “Aurora”
+• the section called “Aurora DB clusters”
+• the section called “Aurora Global Database”
+• the section called “Aurora Serverless v2”
+• the section called “Aurora DSQL”
+• the section called “AWS IAM Identity Center”
+AWS IAM service-linked roles
+A service-linked role is a unique type of IAM role that’s linked directly to an AWS service. Servicelinked roles (SLR) are predefined by the service and include all the permissions that the service requires to call other AWS services on your behalf. The first time you provision a resource that requires an SLR in any Region, the AWS service might try to provision that SLR on your behalf. This operation depends on the IAM control plane. When planning for dependencies on services that use an SLR, you should make sure that the SLR has been pre-provisioned to avoid dependencies on the
+IAM control plane during recovery. See the IAM documentation for a list of the services that use an
+SLR.
+Globally scoped operations best practices
+Application Load Balancers (ALB)
+The ALB control plane uses the Route 53 control plane to register new load balancer nodes in the
+ALB’s DNS A record. This happens when you provision the load balancer, unhealthy load balancer nodes are replaced, or as the load balancer scales up and out. The Elastic Load Balancing service uses the Route 53 control plane in us-east-1 in addition to the internal recovery endpoint for these operations. Provisioning a load balancer also requires Route 53 health check provisioning, which depends on the Route 53 control plane in us-east-1. In the unlikely event the Route 53 control plane is unavailable in us-east-1, ELB can still replace unhealthy nodes or scale using the recovery Route 53 endpoint, though these operations might be delayed. When planning for dependencies on ALB for multi-Region failover, pre-provision your load balancers in the failover
+Region to prevent a dependency on us-east-1 during recovery.
+Network Load Balancers (NLB)
+The NLB control plane uses the Route 53 control plane to register the IP address for each zonal node in different Availability Zones when you provision the load balancer. The Elastic Load
+Balancing service uses the Route 53 control plane in us-east-1 in addition to the internal recovery endpoint for these operations. Provisioning a load balancer also requires Route 53 health check provisioning, which depends on the Route 53 control plane in us-east-1. When planning for dependencies on NLB for multi-Region failover, pre-provision your load balancers in the failover
+Region to prevent a dependency on us-east-1 during recovery.
+Amazon EC2
+Amazon EC2 instances with public IP addresses also get assigned a public DNS name like:
+• ec2-1-2-3-4.region.compute.amazonaws.com
+• ec2-54-210-12-34.compute-1.amazonaws.com
+The public DNS names are created in Route 53 public hosted zones. Launching an Amazon EC2 instance with a public IP address depends on the Route 53 control plane in us-east-1. To create a statically stable design, either pre-provision all required public Amazon EC2 instances for your recovery or use private Amazon EC2 instances behind a pre-provisioned public endpoint like a load balancer or API Gateway.
+Application Load Balancers (ALB)
+Private Amazon EC2 instances use the VPC DNS service for instance hostnames which exists independently in each AWS Region and doesn’t depend on the Route 53 control plane. Records that AWS creates for private Amazon EC2 instances in the VPC DNS service are like the following:
+• ip-10-0-10.ec2.internal
+• ip-10-0-1-5.compute.us-west-2.compute.internal
+• i-0123456789abcdef.ec2.internal
+• i-0123456789abcdef.us-west-2.compute.internal
+These records don’t rely on the Route 53 control plane in us-east-1.
+Amazon Relational Database Service databases
+You can use Amazon Relational Database Service (Amazon RDS) (for MySQL, MariaDB, PostgreSQL,
+Oracle, Microsoft SQL, and Db2) to provision single-AZ and Multi-AZ databases in addition to inRegion and cross-Region read replicas. Amazon RDS uses both the primary and recovery Route 53 endpoints for provisioning and managing Amazon RDS instances, including restoring a database from a backup. Amazon RDS uses a combination of the primary and recovery Route 53 control plane endpoints, Route 53 health checks, and internal services to reliably propagate changes in
+DNS without a single point of failure for database recovery.
+Single-AZ Databases: Single-AZ databases can be provisioned successfully without the need for
+Route 53 health checks (which are provisioned through the Route 53 control plane in us-east-1).
+Single-AZ databases take the following steps for recovery:
+1. The Amazon RDS health check system detects an unresponsive or failing host
+2. A scenario-specific waiting period is observed to prevent false-positives
+3. A new Amazon EC2 host is provisioned using the same ENI and monitored until it becomes fully operational
+4. The existing data Amazon EBS volumes are attached to the new host
+5. The database engine is started and verified
+Multi-AZ Databases: When you provision an Amazon RDS Multi-AZ database instance (one standby) or a Multi-AZ database cluster (two standbys, only MySQL and PostgreSQL support this option), Amazon RDS starts by provisioning a single-AZ instance. This can succeed without
+Amazon RDS databases the creation of Route 53 health checks (which are provisioned through the Route 53 control plane in us-east-1), and you can start using the single-AZ instance after it’s provisioned. In the background, Amazon RDS begins converting the single-AZ instance to Multi-AZ. If Amazon RDS can’t provision the required Route 53 health checks (because of an impairment to the Route 53 control plane in us-east-1), the conversion to Multi-AZ is paused until that creation succeeds.
+During that time, you can continue to use the single-AZ instance, but it will not replicate data to the other Availability Zones and the other nodes will not be available failover targets. If the singleAZ instance becomes impaired, it follows the single-AZ recovery steps above.
+Normally operating Multi-AZ database instances take the following steps for failover to another
+Availability Zone:
+1. The Amazon RDS health check system detects an unresponsive or failing primary instance
+2. A scenario-specific waiting period is observed to prevent false-positives
+3. Amazon RDS promotes a secondary instance to be the primary
+4. The system monitors the promoted secondary instance until the database engine is fully operational
+5. The Amazon RDS health check updates DNS to have the secondary instance take over the primary DNS record
+To failover a Multi-AZ DB cluster deployment to another Availability Zone, Amazon RDS takes the following steps:
+1. The Amazon RDS quorum service detects an unresponsive or failing primary instance
+2. A scenario-specific waiting period is observed to prevent false-positives
+3. The quorum service initiates the leader election process, selecting the most up-to-date node
+4. The Amazon RDS health check service updates DNS to have the new leader take over the primary DNS record
+Read replicas: Provisioning Amazon RDS in-Region and cross-Region read replicas uses the
+Route 53 primary and recovery control plane endpoints to create the associated DNS records, but doesn’t require the creation of Route 53 health checks. Promoting a read replica, both inRegion and cross-Region, isn’t a process that’s automated by Amazon RDS. You must manually promote the read replica, which doesn’t rely on the Route 53 control plane. Your application must be configured to write and optionally read from this newly promoted instance.
+Amazon RDS databases
+To re-establish cross-Region replication or to restore scaled out reads in the same Region, you need to create a new read replica. The new instance will have a new DNS name that your application must communicate with for reads or for writes after a failover. One option is to update your application configuration or environment variables to provide that new DNS name to your application. A second option is to use an alias or CNAME record in your application, which removes the need to update your application configuration, but requires you to change the value of the alias or CNAME record to point to the new instance. This update would depend on the Route 53 control plane in us-east-1.
+Microsoft SQL Server
+Amazon RDS supports Microsoft SQL Server by using either SQL Server database mirroring (DBM),
+Always On Availability Groups (AGs), or block level replication based on the version of SQL Server that you deploy. Each replication option provides a cluster endpoint that’s managed by Amazon
+RDS and follows the same failover process for Route 53 DNS records as described previously for the other database engines. For Always On AGs, you also have access to the AG listener endpoint, which returns all of the available IP addresses for the cluster, but only one is active at a time. If you use this endpoint, the client determines which IP address to use with the MultiSubnetFailover configuration.
+You manage cross-Region failover for distributed Always On AGs through MS SQL Server. You must manually promote the cross-Region replica. Performing this promotion doesn’t rely on the
+Route 53 control plane. Your application must be configured to write and optionally read from this newly promoted instance.
+Amazon Aurora
+This section provides guidance for the different configuration options available in Amazon Aurora.
+Aurora DB clusters
+Aurora database (DB) clusters consist of one or more DB instances and a cluster volume that are deployed across multiple Availability Zones within a Region. There are two types of DB instances, a primary (writer) instance and replica (reader) instances.
+An Aurora DB cluster also provides several types of endpoints for connecting to the database.
+Each Aurora cluster has a single built-in cluster endpoint that connects to the current primary instance where you can perform reads and writes. It also has a reader endpoint that provides connection-balancing support for read-only connections. If the cluster contains one or more Aurora
+Aurora
+Replicas, the reader endpoint balances each connection request among the Aurora Replicas. If the cluster only contains a primary instance and no Aurora Replicas, the reader endpoint connects to the primary instance. An instance endpoint connects to a specific DB instance within an Aurora cluster. A custom endpoint for an Aurora cluster represents a set of DB instances that you choose.
+When you connect to the endpoint, Aurora performs connection balancing and chooses one of the instances in the group to handle the connection.
+You can associate a DB instance with more than one custom endpoint. For example, suppose that you add a new DB instance to a cluster, or that Aurora adds a DB instance automatically through
+Aurora Auto Scaling. In these cases, the DB instance is added to all custom endpoints for which it’s eligible. Which endpoints the DB instance is added to is based on the custom endpoint type of
+READER or ANY, plus any static or exclusion lists defined for each endpoint.
+Each endpoint is a DNS name that resolves to the appropriate instances in the Aurora DB cluster.
+Aurora uses a combination of the primary and recovery Route 53 control plane endpoints, Route 53 health checks, and internal services for provisioning and managing Aurora clusters, including primary instance failover and autoscaling. This approach reliably propagates changes to DNS by preventing a single point of failure on the Route 53 control plane in us-east-1. If the primary instance in a DB cluster fails, Aurora automatically recovers in one of two ways:
+• By promoting an existing Aurora Replica to the new primary instance
+• If there are no replicas, by replacing the primary instance
+For a single DB instance Aurora takes the following steps to recover:
+1. The Aurora external monitoring agent detects an unresponsive or failing host
+2. A scenario-specific waiting period is observed to prevent false-positives
+3. A new Amazon EC2 host is provisioned using the same ENI and monitored until it becomes fully operational
+4. The instance connects to the Aurora cluster volume
+5. The database engine is started and verified
+For a Multi-AZ deployment, Aurora takes the following steps to recover:
+1. The Aurora external monitoring agent detects an unresponsive or failing host
+2. A scenario-specific waiting period is observed to prevent false-positives
+Aurora
+3. A reader replica is chosen for promotion based on a priority you specify and other criteria
+4. The selected replica is restarted to become the new primary
+5. The Aurora external monitoring agent begins responding to the new primary node’s Route 53 health check as healthy and responds to the Route 53 health checks for the other nodes as unhealthy, resulting in the new primary’s IP address being returned for the cluster endpoint
+Amazon Aurora Global Database
+With the Amazon Aurora Global Database feature, you set up multiple Aurora DB clusters that span multiple AWS Regions. An Aurora global database has a primary DB cluster in one Region where the writer instance is located, and up to 10 secondary DB clusters in different Regions that support only reader instances. A secondary cluster can be promoted to primary using switchover or failover, which moves the primary writer instance to that cluster.
+Each Aurora Global Database has three types of endpoints.
+• Global writer – The single read/write endpoint that points to the current writer DB instance for the global database cluster. This endpoint is automatically updated when a replica cluster takes over as primary or the primary writer changes within a cluster.
+• Writer – The connection endpoint for read/write requests to the primary DB instance in each DB cluster. Using this endpoint for a replica cluster will result in failed writes because it doesn’t have an active writer instance.
+• Reader – The connection endpoint for read-only requests in each DB cluster in the global database cluster. To minimize latency, choose whichever reader endpoint is in your AWS Region or the AWS Region closest to your application.
+When your primary DB instance is impacted, Aurora takes the same steps to recover or failover the primary instance to another instance in the same Region as described above. You can also choose to manually invoke a switchover or failover to an Aurora cluster in a different Region as part of your multi-Region failover. When you perform this failover, Aurora reliably updates the global writer endpoint to the new primary writer node using the same combination of the primary and recovery Route 53 endpoints, Route 53 health checks, and internal services. These updates are performed asynchronously and you are notified through events when the failover operation completes and when the global writer endpoint is updated. Switchover is a controlled scenario that prevents data loss and maintains the existing replication topology. It requires the primary and secondary clusters are healthy and available. In the case of an unplanned service
+Aurora disruption, a switchover might not work and you can instead use a failover to recover. Managed failover doesn’t require the old primary to be healthy and can succeed if it’s unavailable. It’s the recommended approach and maintains the original cluster topology by automatically adding the old primary cluster as a secondary when it becomes available again. Manual failover can be used if managed failover isn’t an option. The failover commands should be run and target resources in the secondary Region.
+Amazon Aurora Serverless v2
+Failover and instance recovery works the same way as provisioned Aurora DB clusters and has the same dependencies on the Route 53 control plane.
+Amazon Aurora DSQL
+Amazon Aurora DSQL is a serverless, distributed relational database service optimized for transactional workloads. Each component in a DSQL cluster provides redundancy across three
+Availability Zones, with automatic cluster scaling and self-healing in case of component failures.
+You can configure both single-Region and multi-Region clusters. Aurora DSQL fully automates cluster recovery, which eliminates the need for traditional primary-secondary failover operations.
+Multi-Region clusters provide two active Regional endpoints that clients can read or write to indiscriminately in either Region.
+Provisioning new Aurora DSQL clusters does depend on the Route 53 control plane in us-east-1, which includes restoring a backup. If you choose to use a backup and restore multi-Region strategy where you restore a backup of a single Region cluster to a different Region, this approach might not work if the Route 53 control plane is unavailable. For multi-Region resilience with Aurora
+DSQL, we recommend you deploy multi-Region clusters. After provisioning, Aurora DSQL clusters have no dependencies on Route 53 for runtime operations or recovery from cluster-level failures.
+AWS IAM Identity Center
+The AWS IAM Identity Center control plane consists of all public APIs provided by the service.
+Some of these operations have a dependency on the IAM control plane and the AWS Organizations control plane, both of which are in us-east-1. Permission set provisioning creates IAM policies, and creating policies depends on the IAM control plane. If the IAM control plane is unavailable, creating or updating permission sets might fail. The AWS Management Console for IAM Identity
+Center relies on information about your organization, which depends on the AWS Organizations control plane. If it’s unavailable, the Identity Center console might not load. Creating an instance of Identity Center in any Region also depends on us-east-1 to help make sure each instance of
+AWS IAM Identity Center
+Identity Center has a globally unique identifier. Finally, if Amazon Simple Email Service (Amazon
+SES) isn’t available in the same Region as your Identity Center instance, Identity Center will call
+Amazon SES endpoints in a different AWS Region to send emails to end users.
+The IAM Identity Center data plane consists of the Identity Center console that’s used to access
+AWS accounts through the AWS Management Console, AWS CLI, AWS SDK, and AWS managed applications. When you authenticate with Identity Center, it uses the AWS Sign-In service SAML endpoint in the Region where your Identity Center instance is deployed. By default, when using
+Identity Center to access the AWS Management Console, Identity Center redirects you to the global management console endpoint, https://console.aws.amazon.com. This endpoint is hosted redundantly across three Regions and is the right choice in most cases. However, you might want to control which Regions you depend on for AWS access. To use a specific regional console endpoint for a permission set, update the relay state for that permission set to use your desired regional endpoint.
+When planning for dependencies on IAM Identity Center during recovery, you shouldn’t depend on control plane operations, particularly creating or updating permission sets or updating
+Identity Center’s configuration. Identity Center supports deployment across multiple Regions.
+If your primary Region is impacted, you can failover to Identity Center in a different Region that you’ve configured. Alternatively, you can implement the emergency access solution to allow your IdP to federate directly with AWS. In this case, make sure the assertion consumer service (ACS) configured in your IdP is set to use a SAML endpoint in a different Region than where Identity Center is deployed and the relay state is configured to use either the global or a Region-specific management console endpoint. For example, if you deployed Identity Center in us-east-1, set the relying party endpoint, also known as the ACS URL, to be https:// us-west-2.signin.aws.amazon.com/saml and the relay state to be https://uswest-2.console.aws.amazon.com in your IdP configuration. This helps make sure the emergency access approach isn’t impacted by the event impacting the Region where Identity
+Center is deployed. It’s possible that your IdP is also impaired at the same time as Identity Center, perhaps because your IdP also primarily operates in the same Region where you deployed Identity
+Center. In this case, follow the break-glass guidance for IAM users provided in the best practices for third-party identity providers.
+AWS IAM Identity Center
+Conclusion
+AWS provides several fault isolation boundaries. You should consider how you architect for zonal, Regional, and global services as well as the potential impacts on your workload and your workload’s ability to recover during control plane impairments. Static stability is one of the primary ways that you can avoid control plane dependencies and create reliable and resilient recovery mechanisms when you use AWS services.
+Key takeaways
+• AWS fault isolation boundaries create predictable scopes of impact that allow you to build consistent, bounded recovery.
+• Control planes are more complex and have more dependencies than data planes, which makes them statistically more likely to fail.
+• A dependency on a data plane is typically better than a dependency on a control plane.
+• Global service control planes and endpoints can introduce single points of failure in your recovery path; use regional endpoints or the service’s data plane for recovery instead.
+• Design for static stability so your application avoids dynamic changes during failure and recovers predictably.
+After you have implemented these best practices, you must continuously test and validate your recovery capabilities and the dependencies they rely on, so you are confident your recovery plan will work when you need it.
+Contributors
+Contributors to this document include:
+• Michael Haken, Senior Principal Solutions Architect, Amazon Web Services
+Document revisions
+To be notified about updates to this whitepaper, subscribe to the RSS feed.
+Change
+Description
+Date
+Major revision
+Updated to reflect current
+AWS infrastructure and resilience features, including
+AWS Wavelength Zones, the aws-eusc partition,
+Route 53 standby control plane, Amazon Application
+Recovery Controller, regionali zed AWS STS, AWS Sign-In,
+AWS IAM Identity Center, and expanded Amazon RDS and
+Aurora guidance. Restructu red the global services best practices.
+October 29, 2026
+Minor revision
+Updated guide to align with the IAM best practices
+. For more information, see
+Security best practices in IAM.
+February 9, 2023
+Initial publication
+Whitepaper published.
+November 16, 2022
+AWS Glossary
+For the latest AWS terminology, see the AWS glossary in the AWS Glossary Reference.
+Notices
+Customers are responsible for making their own independent assessment of the information in this document. This document: (a) is for informational purposes only, (b) represents current AWS product offerings and practices, which are subject to change without notice, and (c) does not create any commitments or assurances from AWS and its affiliates, suppliers or licensors. AWS products or services are provided “as is” without warranties, representations, or conditions of any kind, whether express or implied. The responsibilities and liabilities of AWS to its customers are controlled by
+AWS agreements, and this document is not part of, nor does it modify, any agreement between
+AWS and its customers.
+© 2026 Amazon Web Services, Inc. or its affiliates. All rights reserved.
